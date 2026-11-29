@@ -204,7 +204,7 @@ test('framework overlays stay in sync with the template package.json', () => {
 test('compose keeps the queue Redis (noeviction) apart from the cache Redis', () => {
   const dir = join(tmp(), 'compose-svc');
   scaffold(dir);
-  const compose = readFileSync(join(dir, 'docker-compose.yml'), 'utf8');
+  const compose = readFileSync(join(dir, 'docker-compose.yml'), 'utf8').replace(/\r\n/g, '\n');
   const service = (name) => compose.split(/\n  (?=[a-z-]+:\n)/).find((b) => b.startsWith(`${name}:`)) ?? '';
   assert.match(service('redis-queue'), /--maxmemory-policy", "noeviction"/);
   assert.match(service('redis-queue'), /--appendonly", "yes"/);
