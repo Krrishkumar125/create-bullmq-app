@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import { Queue, Worker } from 'bullmq';
-import { loadConfig } from './config.js';
+import { loadConfig, loadDotEnv } from './config.js';
 import { jobs } from './jobs/index.js';
 import { createLogger } from './lib/logger.js';
 import { createRedis } from './lib/redis.js';
 import { onShutdown } from './lib/shutdown.js';
 
+loadDotEnv();
 const config = loadConfig();
 const logger = createLogger(config, 'worker');
 

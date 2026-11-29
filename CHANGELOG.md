@@ -1,5 +1,20 @@
 # create-bullmq-app
 
+## 0.3.0
+
+### Minor Changes
+
+- `--framework hono|express|fastify` (also asked in the interactive setup). All three share the same routes in `src/routes.ts`, the same tests, which now start the real server and talk to it over HTTP, and their own pinned lockfile. Hono stays the default (#5).
+- Bull Board dashboard at `/admin/queues` in every framework. `DASHBOARD=false` turns it off, and with `NODE_ENV=production` it is only mounted when `ADMIN_TOKEN` is set (#1).
+- Admin routes and the dashboard accept HTTP Basic auth with `ADMIN_TOKEN` as the password, next to `Authorization: Bearer`, so a browser can open the dashboard. Tokens are compared in constant time.
+- The compose file now runs two Redis servers: `redis-queue` with `noeviction` and AOF for BullMQ, and `redis-cache` with `allkeys-lru` and no persistence. The new optional `CACHE_REDIS_URL` must name a different host and port than `REDIS_URL`, or the app refuses to start. `src/lib/cache.ts` is a small cache client that treats errors as misses, and `GET /queues` uses it for 2 seconds.
+
+### Patch Changes
+
+- `npm run dev:api` and `dev:worker` now read `.env` (Node 20.12+). Before, the quickstart told you to copy `.env.example` to `.env` but nothing loaded it. Variables already set in the environment still win.
+- Generated projects use eslint-plugin-bullmq 0.2.0.
+- Without Docker, the next steps start Redis with `--maxmemory-policy noeviction`.
+
 ## 0.2.4
 
 ### Patch Changes

@@ -1,0 +1,38 @@
+{
+  "name": "__APP_NAME__",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:api": "tsx watch src/api.ts",
+    "dev:worker": "tsx watch src/worker.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start:api": "node dist/api.js",
+    "start:worker": "node dist/worker.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "new:queue": "node scripts/new-queue.mjs",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@bull-board/api": "^9.14.0",
+    "@bull-board/fastify": "^9.14.0",
+    "bullmq": "^6.7.8",
+    "fastify": "^5.12.8",
+    "ioredis": "^6.0.0",
+    "pino": "^10.4.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "eslint": "^10.15.0",
+    "eslint-plugin-bullmq": "^0.2.0",
+    "tsx": "^4.23.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.73.0",
+    "vitest": "^4.0.0"
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "create-bullmq-app",
-  "version": "0.2.4",
-  "description": "Scaffold a production-ready BullMQ + TypeScript service with workers, graceful shutdown, health checks and Docker.",
+  "version": "0.3.0",
+  "description": "Scaffold a production-ready BullMQ + TypeScript service: Hono, Express or Fastify API, workers, Bull Board, Docker.",
   "type": "module",
   "bin": {
     "create-bullmq-app": "bin/index.js"
@@ -9,6 +9,7 @@
   "files": [
     "bin",
     "template",
+    "frameworks",
     "CHANGELOG.md"
   ],
   "engines": {
@@ -24,10 +25,12 @@
     "job-queue",
     "worker",
     "scaffold",
-    "create",
     "template",
     "typescript",
-    "docker"
+    "docker",
+    "bull-board",
+    "express",
+    "fastify"
   ],
   "author": "Krrish Kumar",
   "license": "MIT",

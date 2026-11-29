@@ -6,13 +6,18 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline/promises';
 
-const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'template');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const TEMPLATE = join(ROOT, 'template');
+const FRAMEWORK_DIR = join(ROOT, 'frameworks');
+/** HTTP frameworks a project can use. The template ships Hono; the others overlay src/http.ts and the package files. */
+export const FRAMEWORKS = Object.keys(JSON.parse(readFileSync(join(FRAMEWORK_DIR, 'frameworks.json'), 'utf8')));
 const HELP = `Usage: npm create bullmq-app@latest [dir] [options]
 
 Run without a directory in a terminal to answer a few questions instead.
 
 Options:
   -y, --yes        accept defaults, never prompt (for CI and scripts)
+  --framework <name>  HTTP framework: hono | express | fastify (default: hono)
   --no-docker      skip Dockerfile and docker-compose.yml
   --no-ci          skip the GitHub Actions workflow
   --no-install     do not install dependencies
@@ -45,9 +50,13 @@ const CI_SETUP = {
   bun: { setup: '      - uses: oven-sh/setup-bun@v2\n', install: 'bun install --frozen-lockfile' },
 };
 
+const COMPOSE_UP = 'docker compose up -d redis-queue redis-cache';
+const NO_DOCKER_REDIS = 'docker run -d -p 6379:6379 redis:7-alpine redis-server --maxmemory-policy noeviction';
+
 export function scaffold(target, opts = {}) {
-  const { docker = true, ci = true, pm = 'npm' } = opts;
+  const { docker = true, ci = true, pm = 'npm', framework = 'hono' } = opts;
   if (!PMS.includes(pm)) throw new Error(`Unknown package manager: ${pm}`);
+  if (!FRAMEWORKS.includes(framework)) throw new Error(`Unknown framework: ${framework} (use ${FRAMEWORKS.join(', ')})`);
   const name = basename(resolve(target)).toLowerCase();
   if (!validName(name)) throw new Error(`"${name}" is not a valid npm package name`);
   if (existsSync(target) && readdirSync(target).length > 0) throw new Error(`Directory ${target} is not empty`);
@@ -57,6 +66,7 @@ export function scaffold(target, opts = {}) {
     // Test against the path inside the template: the template itself lives under node_modules when installed.
     filter: (src) => !/(^|[\\/])(node_modules|dist|coverage)([\\/]|$)/.test(relative(TEMPLATE, src)),
   });
+  if (framework !== 'hono') cpSync(join(FRAMEWORK_DIR, framework), target, { recursive: true, force: true });
   renameSync(join(target, '_gitignore'), join(target, '.gitignore'));
   // Pinned lockfile: reproducible installs and avoids an npm 10 peer-resolution crash.
   renameSync(join(target, '_package-lock.json'), join(target, 'package-lock.json'));
@@ -95,10 +105,13 @@ export function scaffold(target, opts = {}) {
     }
   }
   if (!docker) {
+    // Without compose there is no cache Redis, so the cache stays off until the user points CACHE_REDIS_URL at one.
     const p = join(target, 'README.md');
-    writeFileSync(p, readFileSync(p, 'utf8').replace('docker compose up -d redis', 'docker run -d -p 6379:6379 redis:7-alpine'));
+    writeFileSync(p, readFileSync(p, 'utf8').replace(COMPOSE_UP, NO_DOCKER_REDIS));
+    const env = join(target, '.env.example');
+    writeFileSync(env, readFileSync(env, 'utf8').replace(/^CACHE_REDIS_URL=/m, '# CACHE_REDIS_URL='));
   }
-  return { name };
+  return { name, framework };
 }
 
 /** Ask the setup questions on a TTY. `ask` is injectable for tests. */
@@ -115,8 +128,15 @@ export async function prompt(ask, defaults = {}) {
       dir = undefined;
     }
   }
+  let framework = defaults.framework;
+  while (!framework) {
+    const a = (await ask(`HTTP framework? (${FRAMEWORKS.join('/')}) (hono) `)).trim().toLowerCase() || 'hono';
+    if (FRAMEWORKS.includes(a)) framework = a;
+    else console.log(`  Choose one of: ${FRAMEWORKS.join(', ')}`);
+  }
   return {
     dir,
+    framework,
     docker: await yes('Add Dockerfile + docker-compose?', defaults.docker ?? true),
     ci: await yes('Add GitHub Actions CI?', defaults.ci ?? true),
     install: await yes('Install dependencies now?', defaults.install ?? true),
@@ -138,6 +158,7 @@ async function main(argv) {
     allowPositionals: true,
     options: {
       pm: { type: 'string' },
+      framework: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
       yes: { type: 'boolean', short: 'y' },
     },
@@ -148,9 +169,12 @@ async function main(argv) {
   if (!dir && !values.yes && process.stdin.isTTY && process.stdout.isTTY) {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     try {
-      const answers = await prompt((q) => rl.question(q), { ...(off.size ? Object.fromEntries([...off].map((k) => [k, false])) : {}) });
+      const answers = await prompt((q) => rl.question(q), {
+        ...(off.size ? Object.fromEntries([...off].map((k) => [k, false])) : {}),
+        ...(values.framework ? { framework: values.framework } : {}),
+      });
       dir = answers.dir;
-      Object.assign(values, { docker: answers.docker, ci: answers.ci, install: answers.install, git: answers.git });
+      Object.assign(values, { framework: answers.framework, docker: answers.docker, ci: answers.ci, install: answers.install, git: answers.git });
     } finally {
       rl.close();
     }
@@ -165,8 +189,8 @@ async function main(argv) {
   if (!PMS.includes(pm)) throw new Error(`Unknown package manager: ${pm}`);
 
   const target = resolve(dir);
-  const { name } = scaffold(target, { ...values, pm });
-  console.log(`\n✔ Created ${name} in ${target}`);
+  const { name, framework } = scaffold(target, { ...values, pm });
+  console.log(`\n✔ Created ${name} (${framework}) in ${target}`);
 
   if (values.git) run('git', ['init', '-q'], target);
   if (values.install) {
@@ -176,11 +200,12 @@ async function main(argv) {
   const r = runCmd(pm);
   console.log(`\nNext steps:
   cd ${dir}
-  cp .env.example .env${values.docker ? '\n  docker compose up -d redis' : ''}${values.install ? '' : `\n  ${pm} install`}
+  cp .env.example .env\n  ${values.docker ? COMPOSE_UP : NO_DOCKER_REDIS}${values.install ? '' : `\n  ${pm} install`}
   ${r} dev:api      # in one terminal
   ${r} dev:worker   # in another
 
 Add a queue:   ${r} new:queue ${pm === 'npm' ? '-- ' : ''}<name>
+Dashboard:     http://localhost:3000/admin/queues (Bull Board)
 Metrics:       GET /metrics (Prometheus)   Failed jobs: GET /queues/<name>/failed
 `);
 }

@@ -4,10 +4,11 @@
 [![CI](https://github.com/Krrishkumar125/create-bullmq-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Krrishkumar125/create-bullmq-app/actions/workflows/ci.yml)
 [![downloads](https://img.shields.io/npm/dm/create-bullmq-app)](https://www.npmjs.com/package/create-bullmq-app)
 
-Scaffold a **production-ready BullMQ + TypeScript service** in one command: an HTTP API that validates and enqueues jobs, a separate worker process, health checks, graceful shutdown, Docker and CI that test against real Redis.
+Scaffold a **production-ready BullMQ + TypeScript service** in one command: an HTTP API (Hono, Express or Fastify) that validates and enqueues jobs, a separate worker process, a Bull Board dashboard, health checks, graceful shutdown, Docker with a queue Redis kept apart from the cache Redis, and CI that tests against real Redis.
 
 ```bash
 npm create bullmq-app@latest my-service
+npm create bullmq-app@latest my-service -- --framework fastify   # or express, default hono
 # or just `npm create bullmq-app@latest` and answer a few questions
 ```
 
@@ -27,7 +28,8 @@ The [BullMQ "Going to production" guide](https://docs.bullmq.io/guide/going-to-p
 
 |                         |                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **API** (Hono)          | `POST /jobs/:name` validates with Zod and enqueues (202), `GET /jobs/:name/:id` state, `GET /queues` counts                         |
+| **API** (Hono, Express or Fastify) | `POST /jobs/:name` validates with Zod and enqueues (202), `GET /jobs/:name/:id` state, `GET /queues` counts. Routes are written once in `src/routes.ts`; `src/http.ts` adapts them to the framework you picked |
+| **Dashboard**           | [Bull Board](https://github.com/felixmosh/bull-board) at `/admin/queues`, behind `ADMIN_TOKEN` (Basic auth so browsers can log in); in production it is only mounted when the token is set |
 | **Worker**              | separate process, concurrency from env, structured events for completed/failed/stalled                                              |
 | **Graceful shutdown**   | SIGINT/SIGTERM → readiness flips to 503 → HTTP server / workers drain → hard timeout                                                |
 | **Health**              | `/health/live` and `/health/ready` on both API and worker                                                                           |
@@ -35,12 +37,13 @@ The [BullMQ "Going to production" guide](https://docs.bullmq.io/guide/going-to-p
 | **Metrics**             | `GET /metrics` in Prometheus format (`bullmq_jobs{queue,state}`), no extra dependency                                               |
 | **Cron jobs**           | `schedule: { pattern, tz }` on a job, registered with `upsertJobScheduler` so N workers never duplicate it                          |
 | **Rate limits**         | `limiter: { max, duration }` per queue, enforced across all workers                                                                 |
-| **Admin auth**          | set `ADMIN_TOKEN` to protect admin, metrics and retry routes with a bearer token                                                    |
+| **Admin auth**          | set `ADMIN_TOKEN` to protect the dashboard, admin, metrics and retry routes (Bearer, or Basic with the token as password)          |
 | **Idempotency**         | optional `idempotencyKey` becomes a deterministic `jobId`                                                                           |
 | **Safe defaults**       | exponential backoff, attempts, bounded `removeOnComplete/Fail`, correct Redis options for producers vs workers, TLS via `rediss://` |
 | **Typed config**        | Zod-validated env that fails fast with a readable list of errors                                                                    |
 | **Logging**             | pino JSON logs with secret redaction                                                                                                |
-| **Docker**              | multi-stage non-root image, compose with Redis (`noeviction`, AOF), 2 worker replicas, `stop_grace_period`                          |
+| **Two Redis servers**   | queue Redis with `noeviction` and AOF, separate cache Redis with `allkeys-lru`; config refuses to point both at one server        |
+| **Docker**              | multi-stage non-root image, compose with both Redis servers, 2 worker replicas, `stop_grace_period`                               |
 | **Lint**                | ESLint with typescript-eslint and [eslint-plugin-bullmq](https://www.npmjs.com/package/eslint-plugin-bullmq), which catches BullMQ production pitfalls; runs in CI|
 | **Tests + CI**          | Vitest unit tests plus integration tests against real Redis in GitHub Actions                                                       |
 
@@ -49,33 +52,43 @@ Adding a queue = one command: `npm run new:queue -- resize-image` writes `src/jo
 ## Options
 
 ```
-npm create bullmq-app@latest [dir] [-y] [--no-docker] [--no-ci] [--no-install] [--no-git] [--pm npm|pnpm|yarn|bun]
+npm create bullmq-app@latest [dir] [-y] [--framework hono|express|fastify] [--no-docker] [--no-ci] [--no-install] [--no-git] [--pm npm|pnpm|yarn|bun]
 ```
+
+Every framework gets the same routes, tests, dashboard and pinned lockfile. CI scaffolds all three and runs their tests, lint and a smoke test against real Redis.
 
 ## Quickstart (generated project)
 
 ```bash
 cd my-service
 cp .env.example .env
-docker compose up -d redis
+docker compose up -d redis-queue redis-cache
 npm run dev:api
 npm run dev:worker
 curl -X POST localhost:3000/jobs/email -H 'content-type: application/json' \
   -d '{"to":"you@example.com","subject":"Hi","body":"Hello","idempotencyKey":"welcome-1"}'
+open http://localhost:3000/admin/queues
 ```
+
+### Why two Redis servers
+
+BullMQ needs `maxmemory-policy noeviction`: under memory pressure any other policy can delete job keys, and those jobs are lost without an error. A cache wants the opposite, an eviction policy such as `allkeys-lru`. The policy is set per server, so a second database number on the same server does not separate them. The compose file runs `redis-queue` and `redis-cache` as two servers, `REDIS_URL` and `CACHE_REDIS_URL` point at them, and the app exits at startup if both URLs name the same host and port. The cache is optional; if it is down, requests treat it as a miss.
 
 ## Compared with alternatives
 
-|                                    | create-bullmq-app | Bull Board   | create-t3-app / Express starters | BullMQ docs examples |
-| ---------------------------------- | ----------------- | ------------ | -------------------------------- | -------------------- |
-| Scaffolds a runnable queue service | ✅                | ❌ (UI only) | ❌ no queues                     | ❌ snippets          |
-| Separate API + worker processes    | ✅                | n/a          | ❌                               | partial              |
-| Graceful drain + readiness flip    | ✅                | n/a          | rarely                           | snippet              |
-| Producer vs worker Redis settings  | ✅                | n/a          | no                               | documented           |
-| Idempotent enqueue                 | ✅                | n/a          | no                               | documented           |
-| Tested against real Redis in CI    | ✅                | n/a          | no                               | no                   |
+|                                         | create-bullmq-app       | NestJS + `@nestjs/bullmq` | Bull Board examples                | BullMQ docs examples |
+| --------------------------------------- | ----------------------- | ------------------------- | ---------------------------------- | -------------------- |
+| Scaffolds a runnable queue service      | ✅                      | you add the queue module  | demo app, queue and worker in one process | ❌ snippets   |
+| Separate API and worker processes       | ✅                      | you set it up             | ❌                                 | described            |
+| HTTP framework                          | Hono, Express, Fastify  | Express or Fastify        | one per example                    | n/a                  |
+| Dashboard                               | ✅ Bull Board, token protected | add `@bull-board/nestjs` | ✅ (it is the dashboard)     | ❌                   |
+| Queue Redis apart from cache Redis      | ✅ compose and a startup check | ❌                 | ❌                                 | `noeviction` documented |
+| Graceful drain and readiness flip       | ✅                      | partial (shutdown hooks)  | ❌                                 | snippet              |
+| Producer vs worker Redis settings       | ✅                      | you configure it          | ❌                                 | documented           |
+| Idempotent enqueue                      | ✅                      | you add it                | ❌                                 | documented           |
+| Tested against real Redis in CI         | ✅                      | ❌                        | ❌                                 | ❌                   |
 
-Bull Board pairs well with this: mount it in `src/app.ts` if you want a UI (a `--dashboard` flag is on the roadmap).
+If you already run NestJS, use `@nestjs/bullmq`; this starter is for a small standalone queue service. Bull Board is a dependency here, not a competitor: the generated app mounts it.
 
 ## Related tools
 
@@ -86,16 +99,18 @@ Bull Board pairs well with this: mount it in `src/app.ts` if you want a UI (a `-
 ## Roadmap
 
 - [x] Interactive setup, `new:queue` generator, Prometheus `/metrics`, cron + rate-limit examples, failed-job retry endpoints
-- [ ] Optional Bull Board UI (`--dashboard`)
+- [x] Bull Board dashboard at `/admin/queues`
+- [x] Express and Fastify flavours (`--framework`)
+- [x] Queue Redis kept apart from the cache Redis
 - [ ] Flow (parent/child) example
-- [ ] Express and Fastify flavours
 - [ ] OpenTelemetry tracing across producer → worker
 
 ## Development
 
 ```bash
-npm test                         # CLI tests
-node bin/index.js /tmp/demo      # try the scaffolder locally
+npm test                                   # CLI tests
+node bin/index.js /tmp/demo --framework express   # try the scaffolder locally
+node scripts/sync-frameworks.mjs           # after changing template/package.json: regenerate framework package files and lockfiles
 ```
 
 MIT © Krrish Kumar

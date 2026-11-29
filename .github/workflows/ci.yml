@@ -23,29 +23,37 @@ jobs:
 
   generated-app:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { framework: [hono, express, fastify] }
     services:
       redis:
         image: redis:7-alpine
         ports: ["6379:6379"]
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+      redis-cache:
+        image: redis:7-alpine
+        ports: ["6380:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Scaffold and install
-        run: node bin/index.js ../demo-svc --no-git
-      - name: Typecheck, test (incl. real Redis), build
+      - name: Scaffold and install (${{ matrix.framework }})
+        run: node bin/index.js ../demo-svc --no-git --framework ${{ matrix.framework }}
+      - name: Typecheck, lint, test (incl. real Redis), build
         working-directory: ../demo-svc
-        env: { REDIS_URL: "redis://localhost:6379" }
+        env: { REDIS_URL: "redis://localhost:6379", CACHE_REDIS_URL: "redis://localhost:6380" }
         run: |
           npm run typecheck
+          npm run lint
           npm test
           npm run build
           npm run new:queue -- resize-image
           npm run typecheck
       - name: Smoke test API + worker with graceful shutdown
         working-directory: ../demo-svc
-        env: { REDIS_URL: "redis://localhost:6379", LOG_LEVEL: warn }
+        env: { REDIS_URL: "redis://localhost:6379", CACHE_REDIS_URL: "redis://localhost:6380", LOG_LEVEL: warn }
         run: |
           node dist/api.js & API=$!
           node dist/worker.js & WORKER=$!
@@ -60,16 +68,23 @@ jobs:
           echo "job $ID state=$STATE"; [ "$STATE" = completed ]
           curl -fs localhost:3000/metrics | grep 'bullmq_jobs{queue="email",state="completed"} 1'
           curl -fs localhost:3000/queues/email/failed
+          curl -fs localhost:3000/queues
+          node -e "import('ioredis').then(async ({ Redis }) => { const r = new Redis(6380); const n = await r.exists('cache:queue-counts'); await r.quit(); process.exit(n === 1 ? 0 : 1); })"
+          curl -fs localhost:3000/admin/queues | grep '<div id="root"'
+          curl -fs localhost:3000/admin/queues/api/queues | grep '"name":"email"'
           kill -TERM $API $WORKER
           wait $API; wait $WORKER
           echo "both processes exited cleanly"
 
   docker:
     runs-on: ubuntu-latest
+    strategy:
+      matrix: { framework: [hono, express, fastify] }
     steps:
       - uses: actions/checkout@v4
-      - run: node bin/index.js ../demo-svc --no-git --no-install
+      - run: node bin/index.js ../demo-svc --no-git --no-install --framework ${{ matrix.framework }}
       - run: docker build -t demo-svc ../demo-svc
+      - run: docker compose -f ../demo-svc/docker-compose.yml config --quiet
 
   generated-app-other-pms:
     runs-on: ubuntu-latest
