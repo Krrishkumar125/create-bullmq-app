@@ -1,5 +1,17 @@
 # create-bullmq-app
 
+## 0.4.0
+
+### Minor Changes
+
+- Added a parent/child `FlowProducer` example in `src/flows/order.ts` (an `order` parent job whose `charge` and `email` children finish first), with an end-to-end test in `test/integration.test.ts` and README documentation (#2).
+
+### Patch Changes
+
+- Declared `@bull-board/ui` explicitly in template dependencies so strict package managers resolve Bull Board cleanly.
+- Refreshed all three pinned template lockfiles (Hono, Express, Fastify) to current compatible dependency versions, clearing the `hono` and `minimatch` advisories.
+- Added `CONTRIBUTING.md` with local setup, testing, and lockfile rules (#7).
+
 ## 0.3.0
 
 ### Minor Changes

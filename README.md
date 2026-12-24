@@ -36,6 +36,7 @@ The [BullMQ "Going to production" guide](https://docs.bullmq.io/guide/going-to-p
 | **Failed jobs / retry** | `GET /queues/:name/failed` (dead-letter view), `POST /jobs/:name/:id/retry`, `POST /queues/:name/retry-failed`                      |
 | **Metrics**             | `GET /metrics` in Prometheus format (`bullmq_jobs{queue,state}`), no extra dependency                                               |
 | **Cron jobs**           | `schedule: { pattern, tz }` on a job, registered with `upsertJobScheduler` so N workers never duplicate it                          |
+| **Parent/child flows**  | `src/flows/order.ts` example using `FlowProducer` (`charge` and `email` children run before the parent `order` job)                 |
 | **Rate limits**         | `limiter: { max, duration }` per queue, enforced across all workers                                                                 |
 | **Admin auth**          | set `ADMIN_TOKEN` to protect the dashboard, admin, metrics and retry routes (Bearer, or Basic with the token as password)          |
 | **Idempotency**         | optional `idempotencyKey` becomes a deterministic `jobId`                                                                           |
@@ -102,7 +103,7 @@ If you already run NestJS, use `@nestjs/bullmq`; this starter is for a small sta
 - [x] Bull Board dashboard at `/admin/queues`
 - [x] Express and Fastify flavours (`--framework`)
 - [x] Queue Redis kept apart from the cache Redis
-- [ ] Flow (parent/child) example
+- [x] Flow (parent/child) example
 - [ ] OpenTelemetry tracing across producer → worker
 
 ## Development
@@ -112,6 +113,8 @@ npm test                                   # CLI tests
 node bin/index.js /tmp/demo --framework express   # try the scaffolder locally
 node scripts/sync-frameworks.mjs           # after changing template/package.json: regenerate framework package files and lockfiles
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, testing against Redis, and lockfile guidelines.
 
 MIT © Krrish Kumar
 

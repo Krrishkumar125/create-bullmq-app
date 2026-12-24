@@ -1,6 +1,6 @@
 {
   "name": "create-bullmq-app",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Scaffold a production-ready BullMQ + TypeScript service: Hono, Express or Fastify API, workers, Bull Board, Docker.",
   "type": "module",
   "bin": {

@@ -21,6 +21,10 @@ Per-queue options live next to the processor in each job file:
 - `schedule: { pattern: '0 9 * * *', tz: 'Asia/Kolkata', data }`: cron job, registered idempotently on worker start (see `daily-report.ts`).
 - `concurrency`: per-queue override of `WORKER_CONCURRENCY`.
 
+## Parent/child flows (`FlowProducer`)
+
+`src/flows/order.ts` shows how to model a parent/child workflow with BullMQ's `FlowProducer`. Calling `enqueueOrderFlow(flowProducer, { orderId, amountCents, customerEmail })` creates an `order` parent job whose children (`charge` and `email`) run first. Once both children complete, `processOrder` reads their return values with `await job.getChildrenValues()`. See `test/integration.test.ts` for the end-to-end test against Redis.
+
 ## Two Redis servers
 
 | | `REDIS_URL` (queue) | `CACHE_REDIS_URL` (cache, optional) |
